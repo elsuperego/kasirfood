@@ -17,6 +17,14 @@ Aplikasi POS restoran berbasis Laravel: pelanggan memesan sendiri lewat kiosk pu
   - Konfirmasi "Lunas" untuk pesanan tunai maupun EDC yang masih pending.
   - CRUD menu dengan foto, status ketersediaan, dan builder opsi tambahan.
   - CRUD kategori dengan ikon sidebar (pilih ikon bawaan atau upload gambar ikon promo).
+- **Dapur (`/kitchen`)**
+  - Halaman standalone tanpa sidebar admin, khusus staf dapur.
+  - Auto-refresh 5 detik, kartu pesanan dengan badge antrean (`PLANG X` / `COUNTER` / `MEJA X`).
+  - Tombol status satu-klik per transisi: `Mulai Masak` → `Siap` → `Selesai`.
+  - Akses hanya untuk role `dapur` atau `admin`.
+- **Pengguna (`/admin/users`)**
+  - Admin dapat membuat dan menghapus akun dengan role `admin`, `kasir`, atau `dapur`.
+  - Hapus hanya untuk role non-admin.
 - **Keamanan**
   - Semua total dan harga dihitung ulang di server; harga dari browser tidak dipercaya.
   - Webhook DOKU `POST /doku/notification` dikecualikan dari CSRF dan memverifikasi signature `HMAC-SHA256` DOKU.
@@ -54,6 +62,7 @@ Buka `http://localhost:8000`.
 | ----- | ----------------------- | ---------- |
 | Admin | `admin@kasirfood.test`  | `password` |
 | Kasir | `test@example.com`      | `password` |
+| Dapur | `dapur@kasirfood.test`  | `password` |
 
 > Ganti password akun default sebelum dipakai di production.
 
@@ -88,6 +97,32 @@ DOKU_PAYMENT_METHODS=
 4. Halaman status memantau status tiap 5 detik dan kembali ke beranda otomatis setelah 45 detik tanpa aktivitas.
 5. **Kartu Debit / Kredit (EDC Kiosk)** — order dibuat `pending` dengan metode `edc`, lalu kiosk menampilkan instruksi tap kartu pada terminal EDC beserta nominal total. Tombol **Simulasi Tap EDC Berhasil** (mode demo tanpa perangkat fisik) memanggil `POST /order/{order_number}/edc/simulate` dan langsung menampilkan struk nomor antrean lunas. Di produksi, kasir juga bisa menekan **Konfirmasi Lunas** di panel admin.
 6. **Tunai di Kasir** — order dibuat `pending` dengan metode `cash` tanpa memanggil DOKU. Kiosk menampilkan nomor antrean besar dengan instruksi menuju kasir; kasir menekan **Konfirmasi Lunas** setelah uang diterima.
+
+## Alur dapur
+
+Setelah pembayaran berhasil, pesanan masuk ke tampilan dapur dengan status `paid`.
+
+```
+paid → preparing → ready → done
+```
+
+| Status      | Aksi di dapur           |
+| ----------- | ----------------------- |
+| `paid`      | Tunggu dapur mulai      |
+| `preparing` | Tombol **Mulai Masak**  |
+| `ready`     | Tombol **Siap**         |
+| `done`      | Tombol **Selesai** — plang dibebaskan |
+
+### Badge antrean
+
+- `PLANG X` — pesanan dine-in dengan nomor plang fisik (input manual di kiosk).
+- `COUNTER` — pesanan take away tanpa plang.
+- `MEJA X` — reservasi untuk QR meja (belum diaktifkan).
+
+### Aturan plang
+
+- 1 plang = 1 pesanan aktif. Plang tidak bisa dipakai ulang sampai status `done`.
+- Nomor plang diinput manual pelanggan di kiosk (opsional).
 
 ## Deployment (Railway)
 
