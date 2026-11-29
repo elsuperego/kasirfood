@@ -28,6 +28,12 @@
             'active' => request()->routeIs('admin.orders.*'),
         ],
         [
+            'route' => 'admin.kitchen.index',
+            'label' => 'Dapur',
+            'icon' => 'fire',
+            'active' => request()->routeIs('admin.kitchen.*'),
+        ],
+        [
             'route' => 'admin.products.index',
             'label' => 'Menu',
             'icon' => 'cube',
@@ -38,6 +44,12 @@
             'label' => 'Kategori',
             'icon' => 'tag',
             'active' => request()->routeIs('admin.categories.*'),
+        ],
+        [
+            'route' => 'admin.users.index',
+            'label' => 'Pengguna',
+            'icon' => 'user',
+            'active' => request()->routeIs('admin.users.*'),
         ],
     ];
 @endphp

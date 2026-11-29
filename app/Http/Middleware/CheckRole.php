@@ -11,8 +11,8 @@ class CheckRole
 {
     public function handle(Request $request, Closure $next, string $role): Response
     {
-        if (!Auth::check() || Auth::user()->role !== $role) {
-            abort(403, 'Anda tidak memiliki hak akses ke halaman Admin.');
+        if (!Auth::check() || !in_array(Auth::user()->role, explode('|', $role), true)) {
+            abort(403, 'Anda tidak memiliki hak akses ke halaman ini.');
         }
 
         return $next($request);

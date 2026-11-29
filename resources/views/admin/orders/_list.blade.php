@@ -7,6 +7,7 @@
 
     $paymentStyles = [
         'qris' => 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200',
+        'va' => 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
         'edc' => 'bg-violet-50 text-violet-700 ring-1 ring-violet-200',
         'cash' => 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
     ];

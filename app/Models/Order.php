@@ -15,10 +15,14 @@ class Order extends Model
         'customer_name',
         'order_type',
         'table_number',
+        'plaque_number',
+        'table_no',
         'total_amount',
         'payment_method',
         'payment_reference',
         'payment_url',
+        'idempotency_key',
+        'va_number',
         'paid_at',
         'status',
     ];
@@ -43,6 +47,7 @@ class Order extends Model
         return match ($this->payment_method) {
             'cash' => 'Tunai (Kasir)',
             'edc' => 'EDC Kiosk (Kartu)',
+            'va' => 'Virtual Account',
             default => 'DOKU (Online)',
         };
     }
@@ -59,6 +64,9 @@ class Order extends Model
     {
         return match ($this->status) {
             'paid' => 'Lunas',
+            'preparing' => 'Sedang dimasak',
+            'ready' => 'Siap diantar',
+            'done' => 'Selesai',
             'cancelled' => 'Dibatalkan',
             default => 'Menunggu Pembayaran',
         };
@@ -67,5 +75,21 @@ class Order extends Model
     public function getQueueNumberAttribute(): string
     {
         return Str::afterLast($this->order_number, '-');
+    }
+
+    /**
+     * Badge pengiriman untuk kitchen display.
+     */
+    public function getDeliveryBadgeAttribute(): string
+    {
+        if ($this->table_no !== null) {
+            return 'MEJA '.$this->table_no;
+        }
+
+        if ($this->plaque_number !== null) {
+            return 'PLANG '.$this->plaque_number;
+        }
+
+        return 'COUNTER';
     }
 }

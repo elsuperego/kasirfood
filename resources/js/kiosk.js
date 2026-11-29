@@ -23,15 +23,20 @@ export default function kiosk(initial = {}) {
 
         showCheckout: false,
         customerName: '',
+        pickupMethod: 'counter',
+        plaqueNumber: '',
         paymentMethod: 'qris',
         submitting: false,
         error: '',
+        idempotencyKey: null,
 
         order: null,
         paymentState: 'unpaid',
         showConfirmation: false,
         showEdc: false,
+        showVa: false,
         edcSubmitting: false,
+        qrisSubmitting: false,
 
         toast: {
             visible: false,
@@ -249,9 +254,31 @@ export default function kiosk(initial = {}) {
                 return;
             }
 
+            // Kunci idempotensi dibuat sekali per "niat bayar" (saat pertama
+            // masuk step payment). Klik berulang memakai key yang sama, jadi
+            // server tidak membuat order/double-payment lagi.
+            if (!this.idempotencyKey) {
+                this.idempotencyKey =
+                    (crypto.randomUUID?.()) ??
+                    'kk-' + Date.now() + '-' + Math.random().toString(36).slice(2, 12);
+            }
+
             if (this.paymentMethod === 'qris' && !this.payment.qris_enabled) {
-                this.error = 'Pembayaran QRIS belum tersedia. Silakan pilih kartu EDC atau tunai di kasir.';
+                this.error = 'Pembayaran online DOKU belum tersedia. Silakan pilih kartu EDC atau tunai di kasir.';
                 return;
+            }
+
+            let plaque = null;
+
+            if (this.orderType === 'dine_in' && this.pickupMethod === 'table') {
+                const num = parseInt(this.plaqueNumber, 10);
+
+                if (!Number.isInteger(num) || num < 1 || num > 999) {
+                    this.error = 'Nomor plang wajib diisi (1-999).';
+                    return;
+                }
+
+                plaque = num;
             }
 
             this.submitting = true;
@@ -268,6 +295,8 @@ export default function kiosk(initial = {}) {
                         customer_name: this.customerName.trim(),
                         order_type: this.orderType,
                         payment_method: this.paymentMethod,
+                        plaque_number: plaque,
+                        idempotency_key: this.idempotencyKey,
                         items: this.cart.map((item) => ({
                             product_id: item.product_id,
                             quantity: item.qty,
@@ -306,6 +335,21 @@ export default function kiosk(initial = {}) {
                     this.cart = [];
                     this.showCheckout = false;
                     this.showEdc = true;
+                    return;
+                }
+
+                if (data.payment === 'va') {
+                    if (data.payment_url) {
+                        // Redirect ke halaman DOKU untuk transfer VA
+                        window.location.href = data.payment_url;
+                        return;
+                    }
+
+                    // Mode demo tanpa DOKU: tampilkan instruksi transfer VA di kiosk.
+                    this.paymentState = 'va';
+                    this.cart = [];
+                    this.showCheckout = false;
+                    this.showVa = true;
                     return;
                 }
 
@@ -390,6 +434,38 @@ export default function kiosk(initial = {}) {
             }
         },
 
+        async simulateQris() {
+            if (this.qrisSubmitting || !this.order?.qris_simulate_url) {
+                return;
+            }
+
+            this.qrisSubmitting = true;
+
+            try {
+                const response = await fetch(this.order.qris_simulate_url, {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                    },
+                });
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    throw new Error(data.message || 'Gagal mengonfirmasi pembayaran QRIS.');
+                }
+
+                this.order = data.order;
+                this.paymentState = 'paid';
+                this.showConfirmation = true;
+            } catch (error) {
+                this.showToast(error.message || 'Gagal mengonfirmasi pembayaran QRIS.', 'error');
+            } finally {
+                this.qrisSubmitting = false;
+            }
+        },
+
         newOrder() {
             this.started = false;
             this.orderType = null;
@@ -405,6 +481,8 @@ export default function kiosk(initial = {}) {
             this.showProductModal = false;
             this.showCheckout = false;
             this.customerName = '';
+            this.pickupMethod = 'counter';
+            this.plaqueNumber = '';
             this.paymentMethod = this.payment.qris_enabled ? 'qris' : 'cash';
             this.submitting = false;
             this.error = '';
@@ -413,6 +491,7 @@ export default function kiosk(initial = {}) {
             this.showConfirmation = false;
             this.showEdc = false;
             this.edcSubmitting = false;
+            this.qrisSubmitting = false;
             window.scrollTo({ top: 0, behavior: 'smooth' });
         },
 

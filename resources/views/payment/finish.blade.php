@@ -101,7 +101,7 @@
                 queueNumber: null,
                 pollTimer: null,
                 pollCount: 0,
-                maxPolls: 30,
+                maxPolls: 60,
 
                 init() {
                     if (!this.$refs.orderData) {
@@ -168,7 +168,7 @@
                         console.error('Polling error:', error);
                     }
 
-                    setTimeout(() => this.poll(), 3000);
+                    setTimeout(() => this.poll(), 2000);
                 },
 
                 goHome() {

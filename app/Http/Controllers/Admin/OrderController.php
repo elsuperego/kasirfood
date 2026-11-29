@@ -25,7 +25,7 @@ class OrderController extends Controller
         }
 
         if ($payment = $request->query('payment')) {
-            if (in_array($payment, ['qris', 'edc', 'cash'], true)) {
+            if (in_array($payment, ['qris', 'va', 'edc', 'cash'], true)) {
                 $query->where('payment_method', $payment);
             }
         }
@@ -37,7 +37,7 @@ class OrderController extends Controller
             });
         }
 
-        $orders = $query->paginate(15)->withQueryString();
+        $orders = $query->paginate(15)->appends($request->except('partial'));
 
         $stats = [
             'revenue_today' => Order::whereDate('created_at', now()->toDateString())
@@ -50,7 +50,7 @@ class OrderController extends Controller
                 ->count(),
         ];
 
-        if ($request->boolean('partial')) {
+        if ($request->boolean('partial') && $request->ajax()) {
             return response()->view('admin.orders._list', compact('orders', 'stats'));
         }
 

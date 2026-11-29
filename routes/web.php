@@ -2,8 +2,10 @@
 
 use App\Http\Controllers\Admin\CategoryController as AdminCategoryController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Admin\KitchenController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
@@ -25,11 +27,24 @@ Route::get('/order/{order_number}', [OrderController::class, 'orderStatus'])->na
 Route::get('/order/{order_number}/status', [OrderController::class, 'orderStatusJson']);
 Route::post('/order/{order_number}/cancel', [OrderController::class, 'cancelOrder'])->name('order.cancel');
 Route::post('/order/{order_number}/edc/simulate', [OrderController::class, 'simulateEdcPayment'])->name('order.edc.simulate');
+Route::post('/order/{order_number}/qris/simulate', [OrderController::class, 'simulateQrisPayment'])->name('order.qris.simulate');
+Route::post('/order/{order_number}/va/simulate', [OrderController::class, 'simulateVaPayment'])->name('order.va.simulate');
+
+// Halaman dapur terpisah (tanpa sidebar admin)
+Route::middleware(['auth', 'role:dapur|admin'])->group(function () {
+    Route::get('/kitchen', [KitchenController::class, 'standalone'])->name('kitchen.standalone');
+    Route::get('/kitchen/history', [KitchenController::class, 'history'])->name('kitchen.history');
+    Route::patch('/kitchen/{order}/status', [KitchenController::class, 'updateStatus'])->name('kitchen.status');
+});
 
 Route::get('/dashboard', function () {
-    return auth()->user()?->isAdmin()
-        ? redirect()->route('admin.dashboard')
-        : redirect()->route('kiosk.index');
+    $user = auth()->user();
+    if ($user->isAdmin()) {
+        return redirect()->route('admin.dashboard');
+    } elseif ($user->isKitchen()) {
+        return redirect()->route('kitchen.standalone');
+    }
+    return redirect()->route('kiosk.index');
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {
@@ -51,5 +66,12 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::resource('categories', AdminCategoryController::class)->only(['index', 'store', 'update', 'destroy']);
 
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
+    Route::get('/kitchen', [KitchenController::class, 'index'])->name('kitchen.index');
+    Route::patch('/kitchen/{order}/status', [KitchenController::class, 'updateStatus'])->name('kitchen.status');
     Route::post('/orders/{order}/confirm', [AdminOrderController::class, 'confirm'])->name('orders.confirm');
+
+    // User management
+    Route::get('/users', [UserController::class, 'index'])->name('users.index');
+    Route::post('/users', [UserController::class, 'store'])->name('users.store');
+    Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
 });

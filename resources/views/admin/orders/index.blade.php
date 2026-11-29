@@ -45,6 +45,7 @@
             <select name="payment" class="input-field !py-2.5 text-sm">
                 <option value="">Semua metode</option>
                 <option value="qris" @selected(request('payment') === 'qris')>DOKU (Online)</option>
+                <option value="va" @selected(request('payment') === 'va')>Virtual Account</option>
                 <option value="edc" @selected(request('payment') === 'edc')>EDC Kiosk (Kartu)</option>
                 <option value="cash" @selected(request('payment') === 'cash')>Tunai (Kasir)</option>
             </select>

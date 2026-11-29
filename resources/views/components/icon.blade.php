@@ -123,6 +123,15 @@
             <path d="M12 7v5l3 2" />
             @break
 
+        @case('play')
+            <polygon points="6,4 20,12 6,20" />
+            @break
+
+        @case('pause')
+            <rect x="6" y="4" width="4" height="16" />
+            <rect x="14" y="4" width="4" height="16" />
+            @break
+
         @case('credit-card')
             <rect x="3" y="5" width="18" height="14" rx="2" />
             <path d="M3 9h18M7 15h3" />
@@ -230,6 +239,12 @@
             <path d="m8.5 15.5 7-7" />
             <circle cx="9" cy="9" r="1" />
             <circle cx="15" cy="15" r="1" />
+            @break
+
+        @case('building')
+            <path d="M6 3h8v18H6z" />
+            <path d="M14 9h4v12h-4z" />
+            <path d="M9 7h2v2H9zm4 0h2v2h-2zM9 12h2v2H9zm4 0h2v2h-2zM9 17h2v2H9zm4 0h2v2h-2z" />
             @break
 
         @case('star')

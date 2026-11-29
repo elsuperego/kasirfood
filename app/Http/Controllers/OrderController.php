@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Throwable;
 
 class OrderController extends Controller
@@ -74,7 +75,9 @@ class OrderController extends Controller
         $data = $request->validate([
             'customer_name' => ['required', 'string', 'max:80'],
             'order_type' => ['required', Rule::in(['dine_in', 'take_away', 'online'])],
-            'payment_method' => ['required', Rule::in(['qris', 'cash', 'edc'])],
+            'payment_method' => ['required', Rule::in(['qris', 'va', 'cash', 'edc'])],
+            'plaque_number' => ['nullable', 'integer', 'min:1', 'max:999'],
+            'idempotency_key' => ['nullable', 'string', 'max:64'],
             'items' => ['required', 'array', 'min:1', 'max:30'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:20'],
@@ -85,9 +88,45 @@ class OrderController extends Controller
             'items.*.options.*.price' => ['nullable', 'integer', 'min:0'],
         ]);
 
+        // Validasi plang aktif: 1 plang = 1 pesanan aktif.
+        $plaqueNumber = $data['plaque_number'] ?? null;
+
+        if ($plaqueNumber !== null) {
+            $activePlaque = Order::where('plaque_number', $plaqueNumber)
+                ->whereIn('status', ['pending', 'paid', 'preparing', 'ready'])
+                ->exists();
+
+            if ($activePlaque) {
+                return response()->json([
+                    'message' => 'Plang '.$plaqueNumber.' sedang dipakai. Pilih nomor lain atau tunggu pesanan sebelumnya selesai.',
+                ], 422);
+            }
+        }
+
+        // Proteksi double-payment: satu key = satu "niat bayar". Klik berulang
+        // memakai key sama, jadi kembalikan order lama tanpa membuat order baru.
+        // Order yang sudah dibatalkan (mis. DOKU channel belum aktif) TIDAK
+        // menghalangi: user boleh coba lagi dengan metode yang sama.
+        $idempotencyKey = $data['idempotency_key'] ?? null;
+
+        if ($idempotencyKey !== null && trim($idempotencyKey) !== '') {
+            $existing = Order::where('idempotency_key', $idempotencyKey)->first();
+
+            if ($existing && $existing->status !== 'cancelled') {
+                return response()->json([
+                    'status' => 'success',
+                    'payment' => $existing->payment_method,
+                    'payment_url' => $existing->payment_url,
+                    'va_number' => $existing->va_number,
+                    'message' => 'Pembayaran sudah dibuat. Lanjutkan pembayaran sebelumnya.',
+                    'order' => $this->orderPayload($existing->load('items')),
+                ]);
+            }
+        }
+
         if ($data['payment_method'] === 'qris' && ! $this->doku->isConfigured()) {
             return response()->json([
-                'message' => 'Pembayaran QRIS belum dikonfigurasi. Silakan pilih kartu EDC atau bayar tunai di kasir.',
+                'message' => 'Pembayaran online DOKU belum dikonfigurasi. Silakan pilih kartu EDC atau bayar tunai di kasir.',
             ], 422);
         }
 
@@ -135,31 +174,92 @@ class OrderController extends Controller
             ]);
         }
 
-        $order = DB::transaction(function () use ($data, $orderType, $lineItems, $totalAmount) {
-            $order = Order::create([
-                'order_number' => $this->generateOrderNumber(),
-                'customer_name' => $data['customer_name'],
-                'order_type' => $orderType,
-                'table_number' => null,
-                'total_amount' => $totalAmount,
-                'payment_method' => $data['payment_method'],
-                'status' => 'pending',
-                'payment_reference' => null,
-            ]);
+        $order;
+        try {
+            $order = DB::transaction(function () use ($data, $orderType, $lineItems, $totalAmount, $idempotencyKey, $plaqueNumber) {
+                // Kalau key sudah dipegang order lama yang DIBATALKAN (mis. DOKU
+                // channel belum aktif), reset order itu untuk percobaan baru —
+                // tidak bikin baris baru karena index key-nya unik.
+                if ($idempotencyKey !== null && trim($idempotencyKey) !== '') {
+                    $stale = Order::where('idempotency_key', $idempotencyKey)->first();
 
-            foreach ($lineItems as $line) {
-                $order->items()->create([
-                    'product_id' => $line['product']->id,
-                    'product_name' => $line['product']->name,
-                    'quantity' => $line['quantity'],
-                    'price' => $line['unit_price'],
-                    'options' => $line['options'] ?: null,
-                    'note' => $line['note'],
+                    if ($stale && $stale->status === 'cancelled') {
+                        $stale->items()->delete();
+                        $stale->update([
+                            'order_number' => $this->generateOrderNumber(),
+                            'customer_name' => $data['customer_name'],
+                            'order_type' => $orderType,
+                            'table_number' => null,
+                            'plaque_number' => $plaqueNumber,
+                            'table_no' => null,
+                            'total_amount' => $totalAmount,
+                            'payment_method' => $data['payment_method'],
+                            'status' => 'pending',
+                            'payment_reference' => null,
+                            'payment_url' => null,
+                            'va_number' => null,
+                            'paid_at' => null,
+                        ]);
+
+                        foreach ($lineItems as $line) {
+                            $stale->items()->create([
+                                'product_id' => $line['product']->id,
+                                'product_name' => $line['product']->name,
+                                'quantity' => $line['quantity'],
+                                'price' => $line['unit_price'],
+                                'options' => $line['options'] ?: null,
+                                'note' => $line['note'],
+                            ]);
+                        }
+
+                        return $stale->load('items');
+                    }
+                }
+
+                $order = Order::create([
+                    'order_number' => $this->generateOrderNumber(),
+                    'customer_name' => $data['customer_name'],
+                    'order_type' => $orderType,
+                    'table_number' => null,
+                    'plaque_number' => $plaqueNumber,
+                    'table_no' => null,
+                    'total_amount' => $totalAmount,
+                    'payment_method' => $data['payment_method'],
+                    'status' => 'pending',
+                    'payment_reference' => null,
+                    'idempotency_key' => $idempotencyKey,
+                ]);
+
+                foreach ($lineItems as $line) {
+                    $order->items()->create([
+                        'product_id' => $line['product']->id,
+                        'product_name' => $line['product']->name,
+                        'quantity' => $line['quantity'],
+                        'price' => $line['unit_price'],
+                        'options' => $line['options'] ?: null,
+                        'note' => $line['note'],
+                    ]);
+                }
+
+                return $order->load('items');
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            // Dua request berbarengan dengan key sama; salah satu sudah masuk.
+            // Kalau order yang menang masih pending (bukan dibatalkan),
+            // kembalikan dia — jangan bikin order baru.
+            $existing = Order::where('idempotency_key', $idempotencyKey)->first();
+            if ($existing && $existing->status !== 'cancelled') {
+                return response()->json([
+                    'status' => 'success',
+                    'payment' => $existing->payment_method,
+                    'payment_url' => $existing->payment_url,
+                    'va_number' => $existing->va_number,
+                    'message' => 'Pembayaran sudah dibuat. Lanjutkan pembayaran sebelumnya.',
+                    'order' => $this->orderPayload($existing->load('items')),
                 ]);
             }
-
-            return $order->load('items');
-        });
+            throw $e;
+        }
 
         if ($data['payment_method'] === 'cash') {
             return response()->json([
@@ -183,8 +283,55 @@ class OrderController extends Controller
             ], 201);
         }
 
+        if ($data['payment_method'] === 'va') {
+            $this->rememberKioskOrder($order);
+
+            if (! $this->doku->isConfigured()) {
+                return response()->json([
+                    'status' => 'success',
+                    'payment' => 'va',
+                    'va_number' => null,
+                    'payment_url' => null,
+                    'message' => 'Pesanan dibuat. Silakan transfer ke Virtual Account.',
+                    'order' => $this->orderPayload($order->load('items')),
+                ], 201);
+            }
+
+            try {
+                $payment = $this->doku->createPayment($order->load('items'), 'VIRTUAL_ACCOUNT');
+
+                $order->update([
+                    'payment_reference' => $payment['token_id'],
+                    'payment_url' => $payment['url'],
+                    'va_number' => $payment['va_number'] ?? null,
+                ]);
+
+                return response()->json([
+                    'status' => 'success',
+                    'payment' => 'va',
+                    'va_number' => $payment['va_number'],
+                    'payment_url' => $payment['url'],
+                    'message' => 'Virtual Account dibuat. Silakan lanjutkan pembayaran di DOKU.',
+                    'order' => $this->orderPayload($order->fresh('items')),
+                ], 201);
+            } catch (Throwable $e) {
+                Log::error('DOKU VA checkout failed', [
+                    'order_number' => $order->order_number,
+                    'message' => $e->getMessage(),
+                ]);
+
+                $order->update(['status' => 'cancelled']);
+
+                return response()->json([
+                    'message' => 'Gagal membuat Virtual Account. Silakan coba lagi atau pilih metode lain.',
+                ], 502);
+            }
+        }
+
+        $dokuChannel = 'QRIS';
+
         try {
-            $payment = $this->doku->createPayment($order->load('items'));
+            $payment = $this->doku->createPayment($order->load('items'), $dokuChannel);
 
             $order->update([
                 'payment_reference' => $payment['token_id'],
@@ -197,20 +344,27 @@ class OrderController extends Controller
 
             return response()->json([
                 'status' => 'success',
-                'payment' => 'qris',
+                'payment' => $data['payment_method'],
                 'payment_url' => $payment['url'],
                 'order' => $this->orderPayload($order->fresh('items')),
             ], 201);
         } catch (Throwable $e) {
             Log::error('DOKU checkout failed', [
                 'order_number' => $order->order_number,
+                'payment_method' => $data['payment_method'],
+                'channel' => $dokuChannel,
                 'message' => $e->getMessage(),
             ]);
 
             $order->update(['status' => 'cancelled']);
 
+            $inactive = str_contains($e->getMessage(), 'INACTIVE');
+            $label = 'QRIS';
+
             return response()->json([
-                'message' => 'Gagal membuat pembayaran QRIS. Silakan coba lagi atau pilih bayar tunai di kasir.',
+                'message' => $inactive
+                    ? "Channel {$label} belum aktif di akun DOKU ini. Silakan pilih metode pembayaran lain."
+                    : "Gagal membuat pembayaran {$label}. Silakan coba lagi atau pilih metode lain.",
             ], 502);
         }
     }
@@ -297,6 +451,10 @@ class OrderController extends Controller
         if (! $order) {
             return response()->json(['status' => 'unknown'], 404);
         }
+
+        // Sinkron ke DOKU (QRIS/VA) sebelum jawab, supaya halaman callback
+        // juga ikut auto-update tanpa nunggu webhook.
+        $order = $this->syncDokuStatus($order->fresh());
 
         return response()->json([
             'status' => $order->status,
@@ -443,6 +601,8 @@ class OrderController extends Controller
             abort(404);
         }
 
+        $order = $this->syncDokuStatus($order);
+
         return view('order.status', ['order' => $order]);
     }
 
@@ -457,6 +617,8 @@ class OrderController extends Controller
             return response()->json(['status' => 'unknown'], 404);
         }
 
+        $order = $this->syncDokuStatus($order);
+
         return response()->json([
             'status' => $order->status,
             'status_label' => $order->status_label,
@@ -467,6 +629,53 @@ class OrderController extends Controller
             'total_amount' => (int) $order->total_amount,
             'paid' => $order->status === 'paid',
         ]);
+    }
+
+    /**
+     * Sinkronisasi status order pending ke API Check Status DOKU.
+     * Menjaga status tetap akurat saat webhook tertunda atau saat testing di localhost/sandbox.
+     */
+    private function syncDokuStatus(Order $order): Order
+    {
+        if (
+            $order->status !== 'pending'
+            || ! in_array($order->payment_method, ['qris', 'va'], true)
+            || ! $this->doku->isConfigured()
+            || blank($order->payment_url)
+        ) {
+            return $order;
+        }
+
+        $remote = $this->doku->checkStatus($order->order_number);
+
+        if (! $remote) {
+            return $order;
+        }
+
+        $updates = [];
+
+        if (blank($order->va_number) && filled($remote['va_number'] ?? null)) {
+            $updates['va_number'] = $remote['va_number'];
+        }
+
+        $amountMatches = $remote['amount'] === null || $remote['amount'] === (int) $order->total_amount;
+
+        if ($remote['status'] === 'SUCCESS' && $amountMatches) {
+            $updates['status'] = 'paid';
+            $updates['paid_at'] = now();
+        } elseif (
+            $remote['order_status'] === 'ORDER_EXPIRED'
+            || in_array($remote['status'], ['FAILED', 'EXPIRED', 'CANCELLED'], true)
+        ) {
+            $updates['status'] = 'cancelled';
+        }
+
+        if ($updates !== []) {
+            $order->update($updates);
+            $order = $order->fresh('items');
+        }
+
+        return $order;
     }
 
     /**
@@ -544,6 +753,84 @@ class OrderController extends Controller
         ]);
     }
 
+    /**
+     * Simulasi pembayaran QRIS berhasil (mode demo tanpa gateway).
+     * Hanya berlaku untuk pesanan QRIS pada sesi kiosk yang sama.
+     */
+    public function simulateQrisPayment(Request $request, string $order_number): JsonResponse
+    {
+        if (app()->environment('production')) {
+            abort(404);
+        }
+
+        $order = Order::with('items')->where('order_number', $order_number)->first();
+
+        if (! $order) {
+            return response()->json(['message' => 'Pesanan tidak ditemukan.'], 404);
+        }
+
+        if (! $this->sessionOwnsOrder($request, $order)) {
+            return response()->json(['message' => 'Pesanan bukan milik sesi ini.'], 403);
+        }
+
+        if ($order->payment_method !== 'qris') {
+            return response()->json(['message' => 'Pesanan ini bukan pembayaran QRIS.'], 422);
+        }
+
+        if ($order->status === 'cancelled') {
+            return response()->json(['message' => 'Pesanan sudah dibatalkan.'], 422);
+        }
+
+        if ($order->status !== 'paid') {
+            $order->update(['status' => 'paid', 'paid_at' => now()]);
+        }
+
+        return response()->json([
+            'status' => 'paid',
+            'message' => 'Pembayaran QRIS berhasil.',
+            'order' => $this->orderPayload($order->fresh('items')),
+        ]);
+    }
+
+    /**
+     * Simulasi transfer VA berhasil (mode demo tanpa bank).
+     * Hanya berlaku untuk pesanan VA pada sesi kiosk yang sama.
+     */
+    public function simulateVaPayment(Request $request, string $order_number): JsonResponse
+    {
+        if (app()->environment('production')) {
+            abort(404);
+        }
+
+        $order = Order::with('items')->where('order_number', $order_number)->first();
+
+        if (! $order) {
+            return response()->json(['message' => 'Pesanan tidak ditemukan.'], 404);
+        }
+
+        if (! $this->sessionOwnsOrder($request, $order)) {
+            return response()->json(['message' => 'Pesanan bukan milik sesi ini.'], 403);
+        }
+
+        if ($order->payment_method !== 'va') {
+            return response()->json(['message' => 'Pesanan ini bukan pembayaran Virtual Account.'], 422);
+        }
+
+        if ($order->status === 'cancelled') {
+            return response()->json(['message' => 'Pesanan sudah dibatalkan.'], 422);
+        }
+
+        if ($order->status !== 'paid') {
+            $order->update(['status' => 'paid', 'paid_at' => now()]);
+        }
+
+        return response()->json([
+            'status' => 'paid',
+            'message' => 'Pembayaran Virtual Account berhasil.',
+            'order' => $this->orderPayload($order->fresh('items')),
+        ]);
+    }
+
     private function sessionOwnsOrder(Request $request, Order $order): bool
     {
         $sessionOrderId = (int) $request->session()->get('kiosk_order_id');
@@ -573,11 +860,20 @@ class OrderController extends Controller
             'order_type_label' => $order->order_type_label,
             'payment_method' => $order->payment_method,
             'payment_method_label' => $order->payment_method_label,
+            'va_number' => $order->va_number,
             'edc_simulate_url' => $order->payment_method === 'edc'
                 ? route('order.edc.simulate', $order->order_number)
                 : null,
+            'qris_simulate_url' => $order->payment_method === 'qris'
+                ? route('order.qris.simulate', $order->order_number)
+                : null,
+            'va_simulate_url' => $order->payment_method === 'va'
+                ? route('order.va.simulate', $order->order_number)
+                : null,
             'cancel_url' => route('order.cancel', $order->order_number),
             'total_amount' => (int) $order->total_amount,
+            'plaque_number' => $order->plaque_number,
+            'delivery_badge' => $order->delivery_badge,
             'status' => $order->status,
             'status_label' => $order->status_label,
             'created_at' => $order->created_at?->toIso8601String(),

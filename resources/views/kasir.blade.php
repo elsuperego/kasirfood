@@ -20,7 +20,7 @@
 <body
     class="min-h-full bg-stone-50 font-sans text-stone-900 antialiased selection:bg-brand-200 selection:text-brand-900"
     x-data="kiosk(window.__KIOSK__)"
-    :class="{ 'overflow-hidden': showProductModal || showCart || showCheckout || showEdc || showConfirmation || showTypeModal || !started }"
+    :class="{ 'overflow-hidden': showProductModal || showCart || showCheckout || showEdc || showVa || showConfirmation || showTypeModal || !started }"
 >
     {{-- Welcome screen --}}
     <section
@@ -546,6 +546,54 @@
                             <p class="mt-2 text-[11px] text-stone-400">Nama ini akan dipanggil saat pesanan siap.</p>
                         </section>
 
+                        <section x-show="orderType === 'dine_in'" class="rounded-3xl border border-stone-200/80 bg-white p-4 shadow-sm sm:p-5">
+                            <p class="text-[10px] font-bold uppercase tracking-[0.18em] text-stone-400">Cara Ambil Pesanan</p>
+                            <div class="mt-3 grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    @click="pickupMethod = 'counter'"
+                                    :class="pickupMethod === 'counter' ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-stone-200 bg-white hover:border-stone-300'"
+                                    class="flex items-center gap-3 rounded-2xl border p-3.5 text-left transition"
+                                >
+                                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-stone-100 text-stone-600">
+                                        <x-icon name="bag" class="h-5 w-5" />
+                                    </span>
+                                    <span>
+                                        <span class="block text-sm font-bold text-stone-900">Ambil di Counter</span>
+                                        <span class="block text-[11px] text-stone-500">Datang ke kasir</span>
+                                    </span>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="pickupMethod = 'table'"
+                                    :class="pickupMethod === 'table' ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-stone-200 bg-white hover:border-stone-300'"
+                                    class="flex items-center gap-3 rounded-2xl border p-3.5 text-left transition"
+                                >
+                                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-stone-100 text-stone-600">
+                                        <x-icon name="table" class="h-5 w-5" />
+                                    </span>
+                                    <span>
+                                        <span class="block text-sm font-bold text-stone-900">Antar ke Meja</span>
+                                        <span class="block text-[11px] text-stone-500">Pakai plang nomor</span>
+                                    </span>
+                                </button>
+                            </div>
+
+                            <div x-show="pickupMethod === 'table'" class="mt-4">
+                                <label for="plaque-number" class="text-[11px] font-bold uppercase tracking-[0.18em] text-stone-400">Nomor Plang</label>
+                                <input
+                                    id="plaque-number"
+                                    type="number"
+                                    x-model="plaqueNumber"
+                                    min="1"
+                                    max="999"
+                                    placeholder="Contoh: 18"
+                                    class="input-field mt-2"
+                                >
+                                <p class="mt-2 text-[11px] text-stone-400">Ketik nomor plang yang kamu pegang.</p>
+                            </div>
+                        </section>
+
                         <section class="rounded-3xl border border-stone-200/80 bg-white p-4 shadow-sm sm:p-5">
                             <p class="text-[10px] font-bold uppercase tracking-[0.18em] text-stone-400">Metode Pembayaran</p>
                             <div class="mt-3 grid gap-2.5">
@@ -582,6 +630,24 @@
                                         <span class="block text-[11px] leading-4 text-stone-500">Tap kartu pada terminal EDC di layar kiosk</span>
                                     </span>
                                     <span x-show="paymentMethod === 'edc'" class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white">
+                                        <x-icon name="check" class="h-3.5 w-3.5" />
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    @click="paymentMethod = 'va'"
+                                    :class="paymentMethod === 'va' ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-stone-200 bg-white hover:border-stone-300'"
+                                    class="flex w-full items-center gap-3.5 rounded-2xl border p-4 text-left transition"
+                                >
+                                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
+                                        <x-icon name="building" class="h-6 w-6" />
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-sm font-bold text-stone-900">Virtual Account</span>
+                                        <span class="block text-[11px] leading-4 text-stone-500">Transfer ke rekening VA yang ditampilkan</span>
+                                    </span>
+                                    <span x-show="paymentMethod === 'va'" class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white">
                                         <x-icon name="check" class="h-3.5 w-3.5" />
                                     </span>
                                 </button>
@@ -645,7 +711,7 @@
                             <p x-show="error" class="mt-3 rounded-2xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium leading-5 text-red-700" x-text="error"></p>
 
                             <button type="submit" :disabled="submitting || cart.length === 0" class="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-4 text-sm font-extrabold text-white transition hover:bg-brand-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50">
-                                <span x-show="!submitting" x-text="paymentMethod === 'qris' ? 'Lanjut ke DOKU Checkout' : (paymentMethod === 'edc' ? 'Lanjut ke Terminal EDC' : 'Buat Pesanan & Ambil Nomor')"></span>
+                                <span x-show="!submitting" x-text="paymentMethod === 'qris' ? 'Lanjut ke QRIS DOKU' : (paymentMethod === 'edc' ? 'Lanjut ke Terminal EDC' : (paymentMethod === 'va' ? 'Lanjut ke Virtual Account' : 'Buat Pesanan & Ambil Nomor'))"></span>
                                 <span x-show="submitting" class="flex items-center gap-2">
                                     <svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3"></circle><path class="opacity-75" fill="currentColor" d="M21 12a9 9 0 0 1-9 9v-3a6 6 0 0 0 6-6h3Z"></path></svg>
                                     Memproses...
@@ -763,15 +829,29 @@
         </div>
     </div>
 
-    {{-- Confirmation --}}
-    <div x-show="showConfirmation" x-cloak class="fixed inset-0 z-[70] overflow-y-auto bg-brand-700">
-        <div class="pointer-events-none absolute inset-0 overflow-hidden">
-            <div class="absolute -left-32 top-0 h-80 w-80 rounded-full bg-white/10 blur-3xl"></div>
-            <div class="absolute -bottom-32 right-0 h-96 w-96 rounded-full bg-sun-300/20 blur-3xl"></div>
+            </div>
+        </div>
+    </div>
+
+    {{-- Confirmation (disamakan dengan tampilan status pesanan) --}}
+    <div x-show="showConfirmation" x-cloak class="fixed inset-0 z-[70] overflow-y-auto bg-stone-50">
+        <div class="pointer-events-none fixed inset-0 overflow-hidden">
+            <div class="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-brand-500/10 blur-3xl"></div>
+            <div class="absolute -bottom-40 -right-20 h-[30rem] w-[30rem] rounded-full bg-sun-400/20 blur-3xl"></div>
         </div>
 
-        <div class="relative mx-auto flex min-h-screen w-full max-w-2xl flex-col items-center justify-center px-4 py-8 sm:px-6">
-            <div class="w-full rounded-[2rem] bg-white p-6 text-center shadow-kiosk sm:p-8">
+        <div class="relative mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-4 py-10 sm:px-6">
+            <div class="mb-6 flex items-center justify-center gap-3">
+                <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-sm">
+                    <x-icon name="utensils" class="h-6 w-6" />
+                </div>
+                <div class="text-left">
+                    <p class="font-display text-base font-extrabold tracking-tight text-stone-900">{{ $kiosk['app']['name'] }}</p>
+                    <p class="text-[11px] font-semibold uppercase tracking-[0.2em] text-stone-400">Status Pesanan</p>
+                </div>
+            </div>
+
+            <section class="rounded-[2rem] border border-stone-200/80 bg-white p-6 text-center shadow-sm sm:p-8">
                 <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50 text-emerald-600" x-show="paymentState === 'paid'">
                     <x-icon name="check-circle" class="h-11 w-11" />
                 </div>
@@ -779,61 +859,53 @@
                     <x-icon name="clock" class="h-11 w-11" />
                 </div>
 
-                <h2 class="mt-5 font-display text-3xl font-extrabold tracking-tight text-stone-900" x-text="paymentState === 'paid' ? 'Pembayaran Berhasil!' : 'Pesanan Diterima!'"></h2>
-                <p class="mx-auto mt-2 max-w-sm text-sm leading-6 text-stone-500" x-text="paymentState === 'paid' ? 'Pembayaran kamu sudah diterima. Pesanan akan segera disiapkan.' : (paymentState === 'cash' ? 'Silakan menuju kasir dan tunjukkan Nomor Antrean Anda untuk melakukan pembayaran tunai.' : 'Selesaikan pembayaran, lalu tunjukkan nomor antrean ke kasir.')"></p>
+                <h2 class="mt-5 font-display text-2xl font-extrabold tracking-tight text-stone-900" x-text="paymentState === 'paid' ? 'Pembayaran Lunas' : 'Pesanan Diterima'"></h2>
+                <p class="mt-2 text-sm leading-6 text-stone-500" x-text="paymentState === 'paid' ? 'Terima kasih! Pesananmu sedang disiapkan. Mohon tunggu nomor antrean dipanggil.' : (paymentState === 'cash' ? 'Silakan menuju kasir dan tunjukkan Nomor Antrean Anda untuk melakukan pembayaran tunai.' : 'Selesaikan pembayaran, lalu tunjukkan nomor antrean ke kasir.')"></p>
 
-                <div class="mt-6 rounded-3xl border border-dashed border-brand-200 bg-brand-50/60 px-5 py-6">
-                    <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-500">Nomor Antrean</p>
-                    <p class="mt-1 font-display text-5xl font-extrabold tracking-tight text-brand-700 sm:text-6xl" x-text="order?.queue_number"></p>
-                    <p class="mt-2 text-[11px] font-semibold text-brand-500" x-text="order?.order_number"></p>
+                <div class="mt-6 rounded-2xl p-5" :class="paymentState === 'paid' ? 'bg-emerald-50' : 'bg-sun-50'">
+                    <p class="text-[11px] font-semibold uppercase tracking-[0.22em]" :class="paymentState === 'paid' ? 'text-emerald-700' : 'text-amber-700'">Nomor Antrean</p>
+                    <p class="mt-1 font-display text-5xl font-extrabold tracking-tight" :class="paymentState === 'paid' ? 'text-emerald-700' : 'text-amber-700'" x-text="order?.queue_number"></p>
                 </div>
 
-                <div class="mt-5 grid grid-cols-2 gap-2 text-left">
-                    <div class="rounded-2xl bg-stone-50 p-3.5">
-                        <p class="text-[10px] font-bold uppercase tracking-wide text-stone-400">Nama</p>
-                        <p class="mt-0.5 truncate text-sm font-bold text-stone-900" x-text="order?.customer_name"></p>
+                <dl class="mt-5 space-y-2 rounded-2xl bg-stone-50 p-4 text-left text-sm">
+                    <div class="flex items-center justify-between gap-4">
+                        <dt class="text-stone-500">Nomor pesanan</dt>
+                        <dd class="font-semibold text-stone-900" x-text="order?.order_number"></dd>
                     </div>
-                    <div class="rounded-2xl bg-stone-50 p-3.5">
-                        <p class="text-[10px] font-bold uppercase tracking-wide text-stone-400">Tipe</p>
-                        <p class="mt-0.5 text-sm font-bold text-stone-900" x-text="order?.order_type_label"></p>
+                    <div class="flex items-center justify-between gap-4">
+                        <dt class="text-stone-500">Nama</dt>
+                        <dd class="font-semibold text-stone-900" x-text="order?.customer_name"></dd>
                     </div>
-                    <div class="rounded-2xl bg-stone-50 p-3.5">
-                        <p class="text-[10px] font-bold uppercase tracking-wide text-stone-400">Pembayaran</p>
-                        <p class="mt-0.5 text-sm font-bold text-stone-900" x-text="order?.payment_method_label"></p>
+                    <div class="flex items-center justify-between gap-4">
+                        <dt class="text-stone-500">Tipe pesanan</dt>
+                        <dd class="font-semibold text-stone-900" x-text="order?.order_type_label"></dd>
                     </div>
-                    <div class="rounded-2xl bg-stone-50 p-3.5">
-                        <p class="text-[10px] font-bold uppercase tracking-wide text-stone-400">Total</p>
-                        <p class="mt-0.5 text-sm font-extrabold text-brand-600" x-text="formatRupiah(order?.total_amount)"></p>
+                    <div class="flex items-center justify-between gap-4">
+                        <dt class="text-stone-500">Metode</dt>
+                        <dd class="font-semibold text-stone-900" x-text="order?.payment_method_label"></dd>
                     </div>
-                </div>
-
-                <div class="mt-5 max-h-44 space-y-2 overflow-y-auto rounded-2xl border border-stone-100 bg-stone-50/60 p-3 text-left">
-                    <template x-for="(item, index) in (order?.items ?? [])" :key="index">
-                        <div class="flex items-start justify-between gap-3 text-xs">
-                            <div class="min-w-0">
-                                <p class="font-bold text-stone-800"><span x-text="item.quantity"></span>× <span x-text="item.product_name"></span></p>
-                                <p x-show="item.options?.length" class="text-[10px] leading-4 text-stone-400" x-text="(item.options ?? []).map(option => option.name).join(' · ')"></p>
-                                <p x-show="item.note" class="text-[10px] italic leading-4 text-brand-500" x-text="'Catatan: ' + item.note"></p>
-                            </div>
-                            <p class="shrink-0 font-bold text-stone-700" x-text="formatRupiah(item.price * item.quantity)"></p>
-                        </div>
-                    </template>
-                </div>
+                    <div class="flex items-center justify-between gap-4">
+                        <dt class="text-stone-500" x-text="paymentState === 'paid' ? 'Total dibayar' : 'Total'"></dt>
+                        <dd class="font-semibold text-stone-900" x-text="formatRupiah(order?.total_amount)"></dd>
+                    </div>
+                    <div class="flex items-center justify-between gap-4" x-show="order?.plaque_number">
+                        <dt class="text-stone-500">Antar ke</dt>
+                        <dd class="font-semibold text-stone-900" x-text="order?.delivery_badge"></dd>
+                    </div>
+                </dl>
 
                 <p x-show="paymentState === 'cash'" class="mt-4 flex items-start gap-2 rounded-2xl bg-sun-50 px-4 py-3 text-left text-xs font-medium leading-5 text-amber-800">
                     <x-icon name="banknotes" class="mt-0.5 h-4 w-4 shrink-0" />
-                    Silakan menuju kasir dan tunjukkan Nomor Antrean Anda untuk melakukan pembayaran tunai. Pesanan akan diproses setelah kasir mengonfirmasi pembayaran.
-                </p>
-                <p x-show="paymentState === 'pending'" class="mt-4 flex items-start gap-2 rounded-2xl bg-sun-50 px-4 py-3 text-left text-xs font-medium leading-5 text-amber-800">
-                    <x-icon name="clock" class="mt-0.5 h-4 w-4 shrink-0" />
-                    Pembayaran sedang diproses. Nomor antrean tetap berlaku setelah pembayaran diterima.
+                    Pesanan akan diproses setelah kasir mengonfirmasi pembayaran tunai.
                 </p>
 
-                <button type="button" @click="newOrder" class="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-950 px-5 py-4 text-sm font-extrabold text-white transition hover:bg-brand-600 active:scale-[0.99]">
-                    <x-icon name="plus" class="h-5 w-5" />
-                    Pesan Lagi
-                </button>
-            </div>
+                <div class="mt-6 flex flex-col gap-3">
+                    <button type="button" @click="newOrder" class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 px-5 py-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.99]">
+                        Pesan Lagi
+                        <x-icon name="arrow-right" class="h-5 w-5" />
+                    </button>
+                </div>
+            </section>
         </div>
     </div>
 

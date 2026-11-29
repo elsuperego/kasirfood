@@ -13,6 +13,7 @@
 
     @vite(['resources/css/app.css'])
 </head>
+@php($state = in_array($order->status, ['paid', 'cancelled'], true) ? $order->status : 'pending')
 <body class="min-h-full bg-stone-50 font-sans text-stone-900 antialiased">
     <div class="pointer-events-none fixed inset-0 overflow-hidden">
         <div class="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-brand-500/10 blur-3xl"></div>
@@ -30,8 +31,6 @@
             </div>
         </div>
 
-        @php($state = in_array($order->status, ['paid', 'cancelled'], true) ? $order->status : 'pending')
-
         @if ($state === 'pending')
         {{-- PENDING --}}
         <section
@@ -45,6 +44,7 @@
                 {{ match ($order->payment_method) {
                     'cash' => 'Menunggu Pembayaran di Kasir',
                     'edc' => 'Menunggu Pembayaran Kartu',
+                    'va' => 'Menunggu Transfer Virtual Account',
                     default => 'Pembayaran Belum Selesai',
                 } }}
             </h1>
@@ -53,6 +53,8 @@
                     Silakan menuju kasir dan tunjukkan Nomor Antrean Anda untuk melakukan pembayaran tunai.
                 @elseif ($order->payment_method === 'edc')
                     Pesananmu sudah tercatat. Selesaikan pembayaran dengan tap atau masukkan kartu pada terminal EDC kiosk.
+                @elseif ($order->payment_method === 'va')
+                    Pesananmu sudah tercatat. Selesaikan pembayaran dengan transfer ke Virtual Account yang ditampilkan.
                 @else
                     Pesananmu sudah tercatat, tetapi pembayaran belum diterima. Selesaikan pembayaran agar pesanan diproses.
                 @endif
@@ -87,9 +89,21 @@
                         href="{{ $order->payment_url }}"
                         class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 px-5 py-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.99]"
                     >
-                        Lanjutkan Pembayaran QRIS
+                        @if ($order->payment_method === 'va')
+                            Lanjutkan Transfer VA
+                        @else
+                            Lanjutkan Pembayaran QRIS
+                        @endif
                         <x-icon name="arrow-right" class="h-5 w-5" />
                     </a>
+                @endif
+
+                @if ($order->va_number)
+                    <div class="rounded-2xl bg-white p-4 text-center shadow-sm ring-1 ring-stone-200">
+                        <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-stone-500">Nomor Virtual Account</p>
+                        <p class="mt-1 font-display text-2xl font-extrabold tracking-tight text-stone-900">{{ $order->va_number }}</p>
+                        <p class="mt-1 text-[11px] font-semibold text-stone-400">Bank: DOKU Virtual Account</p>
+                    </div>
                 @endif
 
                 <button
@@ -296,6 +310,9 @@
             };
 
             setInterval(pollStatus, 5000);
+            if (order.status === 'pending') {
+                setTimeout(pollStatus, 1000);
+            }
         })();
     </script>
 </body>
